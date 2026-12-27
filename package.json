@@ -1,0 +1,8 @@
+{
+  "name": "paseo-android-quote",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Quote, reply, or start a side chat from selected text in Paseo for Android.",
+  "repository": "github:howoneai/paseo-android-quote"
+}
