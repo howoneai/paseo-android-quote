@@ -1,3 +1,5 @@
+import { draftParts } from "./draft";
+import { copyText } from "@getpaseo/plugin/client/react-native";
 import {
   Platform,
   UIManager,
@@ -21,9 +23,13 @@ type NativeView = typeof import("./markdown").default;
 let NativeText: NativeView;
 import { startSideChat, sendReply } from "./actions";
 import { formatQuote, joinParagraph } from "./format";
-const schema = z.object({ text: z.string() });
+const schema = z.object({
+  text: z.string(),
+  header: z.string().optional(),
+  label: z.string().optional(),
+});
 const kind = "quote-android-text";
-type Props = PluginTimelineItemProps<{ text: string }> & {
+type Props = PluginTimelineItemProps<z.infer<typeof schema>> & {
   client: PluginClientContext;
 };
 class Fallback extends Component<{ text: string; children: ReactNode }> {
@@ -62,6 +68,18 @@ export function androidSelection(client: PluginClientContext) {
     id: "quote-selection",
     query: { itemType: "assistant_message" },
     transform({ item, phase }) {
+      if (phase === "complete") {
+        const parts = draftParts(item.text);
+        if (parts)
+          return {
+            items: parts.map((data) => ({
+              type: "plugin" as const,
+              kind,
+              version: 1,
+              data,
+            })),
+          };
+      }
       if (
         phase !== "complete" ||
         !item.text.trim() ||
@@ -82,6 +100,14 @@ export function androidSelection(client: PluginClientContext) {
 }
 function Message({ agentId, client, theme, item }: Props) {
   const c = theme.colors;
+  const [source, toggle] = useState(false);
+  const { text, header, label } = item.data;
+  const fence = "`".repeat(
+    (source ? text.match(/`+/g) ?? [] : []).reduce(
+      (n, x) => Math.max(n, x.length + 1),
+      3
+    )
+  );
   const [card, set] = useState<{ action: string; quote: string } | null>(null);
   const [draft, edit] = useState("");
   const [busy, wait] = useState(false);
@@ -150,52 +176,100 @@ function Message({ agentId, client, theme, item }: Props) {
       <Text style={{ fontSize: 16, color: c.accent }}>{label}</Text>
     </Pressable>
   );
+  const body = (
+    <NativeText
+      markdown={source ? fence + "\n" + text + "\n" + fence : text}
+      flavor="github"
+      selectable
+      enableTaskListItemToggle={false}
+      markdownStyle={{
+        h1: { color: c.foreground, fontSize: 24 },
+        h2: { color: c.foreground, fontSize: 21 },
+        h3: { color: c.foreground, fontSize: 19 },
+        h4: { color: c.foreground },
+        h5: { color: c.foreground },
+        h6: { color: c.foreground },
+        list: {
+          color: c.foreground,
+          markerColor: c.foregroundMuted,
+          fontSize: 16,
+          lineHeight: 24,
+        },
+        blockquote: { color: c.foregroundMuted, backgroundColor: c.surface2 },
+        table: {
+          color: c.foreground,
+          headerTextColor: c.foreground,
+          headerBackgroundColor: c.surface2,
+          rowEvenBackgroundColor: c.surface0,
+          rowOddBackgroundColor: c.surface0,
+          borderColor: c.border,
+        },
+        paragraph: { fontSize: 16, lineHeight: 24, color: c.foreground },
+        link: { color: c.accent },
+        code: { color: c.foreground, backgroundColor: c.surface2 },
+        codeBlock: { color: c.foreground, backgroundColor: c.surface2 },
+      }}
+      onLinkPress={({ url }) => {
+        if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(fail);
+      }}
+      selectionMenuConfig={{
+        copy: { label: "复制" },
+        copyAsMarkdown: { label: "复制 Markdown" },
+      }}
+      contextMenuItems={["引用", "回复", "支线"].map((action) => ({
+        text: action,
+        onPress: ({ text }) => pick(action, text),
+      }))}
+    />
+  );
   return (
     <>
-      <NativeText
-        markdown={item.data.text}
-        flavor="github"
-        selectable
-        enableTaskListItemToggle={false}
-        markdownStyle={{
-          h1: { color: c.foreground, fontSize: 24 },
-          h2: { color: c.foreground, fontSize: 21 },
-          h3: { color: c.foreground, fontSize: 19 },
-          h4: { color: c.foreground },
-          h5: { color: c.foreground },
-          h6: { color: c.foreground },
-          list: {
-            color: c.foreground,
-            markerColor: c.foregroundMuted,
-            fontSize: 16,
-            lineHeight: 24,
-          },
-          blockquote: { color: c.foregroundMuted, backgroundColor: c.surface2 },
-          table: {
-            color: c.foreground,
-            headerTextColor: c.foreground,
-            headerBackgroundColor: c.surface2,
-            rowEvenBackgroundColor: c.surface0,
-            rowOddBackgroundColor: c.surface0,
+      {header === undefined ? (
+        body
+      ) : (
+        <View
+          style={{
+            borderWidth: 1,
             borderColor: c.border,
-          },
-          paragraph: { fontSize: 16, lineHeight: 24, color: c.foreground },
-          link: { color: c.accent },
-          code: { color: c.foreground, backgroundColor: c.surface2 },
-          codeBlock: { color: c.foreground, backgroundColor: c.surface2 },
-        }}
-        onLinkPress={({ url }) => {
-          if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(fail);
-        }}
-        selectionMenuConfig={{
-          copy: { label: "复制" },
-          copyAsMarkdown: { label: "复制 Markdown" },
-        }}
-        contextMenuItems={["引用", "回复", "支线"].map((action) => ({
-          text: action,
-          onPress: ({ text }) => pick(action, text),
-        }))}
-      />
+            padding: 12,
+            gap: 12,
+            backgroundColor: c.surface0,
+            borderRadius: 8,
+          }}
+        >
+          <Text
+            style={{ fontWeight: "600", fontSize: 18, color: c.foreground }}
+          >
+            {header}
+          </Text>
+          <View
+            style={{
+              backgroundColor: c.surface2,
+              paddingHorizontal: 10,
+              borderRadius: 6,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                borderBottomWidth: 1,
+                borderColor: c.border,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{ flex: 1, color: c.foregroundMuted }}
+              >
+                {label}
+              </Text>
+              {button(source ? "Preview" : "Source", () => toggle(!source))}
+              {button("Copy", () => void copyText(text).catch(fail))}
+            </View>
+            <View style={{ paddingVertical: 10 }}>{body}</View>
+          </View>
+        </View>
+      )}
       {card && (
         <Modal
           visible

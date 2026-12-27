@@ -1004,7 +1004,45 @@ var init_markdown = __esm({
   }
 });
 
+// draft.ts
+var literal = /"(?:[^"\\\r\n]|\\.)*"/.source;
+var spec = new RegExp(
+  String.raw`^\s*Card\s*\(\s*(${literal})\s*,\s*\[\s*Draft\s*\(\s*(${literal})(?:\s*,\s*(?:title\s*:\s*)?(${literal}))?\s*\)\s*,?\s*\]\s*\)\s*$`
+);
+function draftParts(text) {
+  if (!text.includes("Draft")) return;
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const parts = [];
+  let start = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*(?:```|~~~)/.test(lines[i])) continue;
+    if (!/^\s*```ui\s*$/.test(lines[i])) return;
+    const before = lines.slice(start, i).join("\n").trim();
+    if (before) parts.push({ text: before });
+    const first = ++i;
+    while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) i++;
+    if (i === lines.length) return;
+    const m = spec.exec(lines.slice(first, i).join("\n"));
+    if (!m) return;
+    try {
+      parts.push({
+        header: JSON.parse(m[1]),
+        text: JSON.parse(m[2]),
+        label: m[3] ? JSON.parse(m[3]) : "Draft"
+      });
+    } catch {
+      return;
+    }
+    start = i + 1;
+  }
+  if (!start) return;
+  const after = lines.slice(start).join("\n").trim();
+  if (after) parts.push({ text: after });
+  return parts;
+}
+
 // android.tsx
+import { copyText } from "@getpaseo/plugin/client/react-native";
 import {
   Platform as Platform3,
   UIManager,
@@ -1280,7 +1318,11 @@ ${item.text}`;
 import { Fragment, jsx as jsx2, jsxs } from "react/jsx-runtime";
 import { createElement } from "react";
 var NativeText;
-var schema = z.object({ text: z.string() });
+var schema = z.object({
+  text: z.string(),
+  header: z.string().optional(),
+  label: z.string().optional()
+});
 var kind = "quote-android-text";
 var Fallback = class extends Component {
   state = { failed: false };
@@ -1310,6 +1352,18 @@ function androidSelection(client) {
     id: "quote-selection",
     query: { itemType: "assistant_message" },
     transform({ item, phase }) {
+      if (phase === "complete") {
+        const parts = draftParts(item.text);
+        if (parts)
+          return {
+            items: parts.map((data) => ({
+              type: "plugin",
+              kind,
+              version: 1,
+              data
+            }))
+          };
+      }
       if (phase !== "complete" || !item.text.trim() || /!\[|(?:```|~~~)\s*(?:ui|app|mermaid)\b|<img\b/i.test(item.text))
         return;
       return {
@@ -1326,6 +1380,14 @@ function androidSelection(client) {
 }
 function Message({ agentId, client, theme, item }) {
   const c = theme.colors;
+  const [source, toggle] = useState(false);
+  const { text, header, label } = item.data;
+  const fence = "`".repeat(
+    (source ? text.match(/`+/g) ?? [] : []).reduce(
+      (n, x) => Math.max(n, x.length + 1),
+      3
+    )
+  );
   const [card, set] = useState(null);
   const [draft, edit] = useState("");
   const [busy, wait] = useState(false);
@@ -1339,9 +1401,9 @@ function Message({ agentId, client, theme, item }) {
     composer.setPrompt(next);
     void composer.focus({ selection: { start: next.length, end: next.length } }).catch(() => Alert.alert("\u5DF2\u52A0\u5165\u8349\u7A3F\uFF0C\u8BF7\u70B9\u8F93\u5165\u6846\u7EE7\u7EED"));
   }
-  function pick(action, text) {
-    if (!text.trim() || lock.current) return;
-    const quote = formatQuote({ text, code: null });
+  function pick(action, text2) {
+    if (!text2.trim() || lock.current) return;
+    const quote = formatQuote({ text: text2, code: null });
     try {
       if (action === "\u5F15\u7528") append(quote + "\n\n");
       else {
@@ -1357,8 +1419,8 @@ function Message({ agentId, client, theme, item }) {
     lock.current = true;
     wait(true);
     try {
-      const body = card.quote + "\n\n" + draft.trim();
-      if (add) append(body);
+      const body2 = card.quote + "\n\n" + draft.trim();
+      if (add) append(body2);
       else if (card.action === "\u652F\u7EBF") {
         const side = await startSideChat(client, {
           agentId,
@@ -1371,7 +1433,7 @@ function Message({ agentId, client, theme, item }) {
         } catch {
           Alert.alert("\u5DF2\u521B\u5EFA\u652F\u7EBF\uFF0C\u8BF7\u5728\u5DE5\u4F5C\u533A\u6253\u5F00");
         }
-      } else await sendReply(client, agentId, body, "steer");
+      } else await sendReply(client, agentId, body2, "steer");
       set(null);
       edit("");
     } catch (e) {
@@ -1381,62 +1443,120 @@ function Message({ agentId, client, theme, item }) {
       wait(false);
     }
   }
-  const button = (label, fn, disabled = false) => /* @__PURE__ */ jsx2(
+  const button = (label2, fn, disabled = false) => /* @__PURE__ */ jsx2(
     Pressable,
     {
       accessibilityRole: "button",
       disabled: busy || disabled,
       onPress: fn,
       style: { padding: 12, opacity: busy || disabled ? 0.45 : 1 },
-      children: /* @__PURE__ */ jsx2(Text, { style: { fontSize: 16, color: c.accent }, children: label })
+      children: /* @__PURE__ */ jsx2(Text, { style: { fontSize: 16, color: c.accent }, children: label2 })
+    }
+  );
+  const body = /* @__PURE__ */ jsx2(
+    NativeText,
+    {
+      markdown: source ? fence + "\n" + text + "\n" + fence : text,
+      flavor: "github",
+      selectable: true,
+      enableTaskListItemToggle: false,
+      markdownStyle: {
+        h1: { color: c.foreground, fontSize: 24 },
+        h2: { color: c.foreground, fontSize: 21 },
+        h3: { color: c.foreground, fontSize: 19 },
+        h4: { color: c.foreground },
+        h5: { color: c.foreground },
+        h6: { color: c.foreground },
+        list: {
+          color: c.foreground,
+          markerColor: c.foregroundMuted,
+          fontSize: 16,
+          lineHeight: 24
+        },
+        blockquote: { color: c.foregroundMuted, backgroundColor: c.surface2 },
+        table: {
+          color: c.foreground,
+          headerTextColor: c.foreground,
+          headerBackgroundColor: c.surface2,
+          rowEvenBackgroundColor: c.surface0,
+          rowOddBackgroundColor: c.surface0,
+          borderColor: c.border
+        },
+        paragraph: { fontSize: 16, lineHeight: 24, color: c.foreground },
+        link: { color: c.accent },
+        code: { color: c.foreground, backgroundColor: c.surface2 },
+        codeBlock: { color: c.foreground, backgroundColor: c.surface2 }
+      },
+      onLinkPress: ({ url }) => {
+        if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(fail);
+      },
+      selectionMenuConfig: {
+        copy: { label: "\u590D\u5236" },
+        copyAsMarkdown: { label: "\u590D\u5236 Markdown" }
+      },
+      contextMenuItems: ["\u5F15\u7528", "\u56DE\u590D", "\u652F\u7EBF"].map((action) => ({
+        text: action,
+        onPress: ({ text: text2 }) => pick(action, text2)
+      }))
     }
   );
   return /* @__PURE__ */ jsxs(Fragment, { children: [
-    /* @__PURE__ */ jsx2(
-      NativeText,
+    header === void 0 ? body : /* @__PURE__ */ jsxs(
+      View,
       {
-        markdown: item.data.text,
-        flavor: "github",
-        selectable: true,
-        enableTaskListItemToggle: false,
-        markdownStyle: {
-          h1: { color: c.foreground, fontSize: 24 },
-          h2: { color: c.foreground, fontSize: 21 },
-          h3: { color: c.foreground, fontSize: 19 },
-          h4: { color: c.foreground },
-          h5: { color: c.foreground },
-          h6: { color: c.foreground },
-          list: {
-            color: c.foreground,
-            markerColor: c.foregroundMuted,
-            fontSize: 16,
-            lineHeight: 24
-          },
-          blockquote: { color: c.foregroundMuted, backgroundColor: c.surface2 },
-          table: {
-            color: c.foreground,
-            headerTextColor: c.foreground,
-            headerBackgroundColor: c.surface2,
-            rowEvenBackgroundColor: c.surface0,
-            rowOddBackgroundColor: c.surface0,
-            borderColor: c.border
-          },
-          paragraph: { fontSize: 16, lineHeight: 24, color: c.foreground },
-          link: { color: c.accent },
-          code: { color: c.foreground, backgroundColor: c.surface2 },
-          codeBlock: { color: c.foreground, backgroundColor: c.surface2 }
+        style: {
+          borderWidth: 1,
+          borderColor: c.border,
+          padding: 12,
+          gap: 12,
+          backgroundColor: c.surface0,
+          borderRadius: 8
         },
-        onLinkPress: ({ url }) => {
-          if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(fail);
-        },
-        selectionMenuConfig: {
-          copy: { label: "\u590D\u5236" },
-          copyAsMarkdown: { label: "\u590D\u5236 Markdown" }
-        },
-        contextMenuItems: ["\u5F15\u7528", "\u56DE\u590D", "\u652F\u7EBF"].map((action) => ({
-          text: action,
-          onPress: ({ text }) => pick(action, text)
-        }))
+        children: [
+          /* @__PURE__ */ jsx2(
+            Text,
+            {
+              style: { fontWeight: "600", fontSize: 18, color: c.foreground },
+              children: header
+            }
+          ),
+          /* @__PURE__ */ jsxs(
+            View,
+            {
+              style: {
+                backgroundColor: c.surface2,
+                paddingHorizontal: 10,
+                borderRadius: 6
+              },
+              children: [
+                /* @__PURE__ */ jsxs(
+                  View,
+                  {
+                    style: {
+                      flexDirection: "row",
+                      alignItems: "center",
+                      borderBottomWidth: 1,
+                      borderColor: c.border
+                    },
+                    children: [
+                      /* @__PURE__ */ jsx2(
+                        Text,
+                        {
+                          numberOfLines: 1,
+                          style: { flex: 1, color: c.foregroundMuted },
+                          children: label
+                        }
+                      ),
+                      button(source ? "Preview" : "Source", () => toggle(!source)),
+                      button("Copy", () => void copyText(text).catch(fail))
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsx2(View, { style: { paddingVertical: 10 }, children: body })
+              ]
+            }
+          )
+        ]
       }
     ),
     card && /* @__PURE__ */ jsx2(

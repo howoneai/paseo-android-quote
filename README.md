@@ -23,7 +23,7 @@ Connect the official Android app to that host and allow the plugin if prompted. 
 
 Experimental, developed against Paseo 0.22.4. This plugin reuses the Android app’s EnrichedMarkdown view, an internal component that may change. Other timeline plugins can compete for the same messages. Disabling this plugin restores the usual renderer.
 
-It skips streaming messages, images, Mermaid diagrams and interactive UI blocks. It does not extend terminal or file selection. Links and text formatting can differ from the default renderer. Desktop and iOS are left alone.
+You can also select text inside a simple Draft card. Source toggles the Markdown source, and Copy copies the full draft. This works with a single literal Draft inside a Card, including surrounding prose. Streaming messages, images, Mermaid diagrams and more complex interactive blocks are left to their usual renderers. It does not extend terminal or file selection. Links and text formatting can differ from the default renderer. Desktop and iOS are left alone.
 
 Quote only edits a draft. Direct replies use steer behavior. Starting a side chat sends your question, the passage and recent main-chat context to the agent using the parent’s provider. No analytics or diagnostic server is included.
 
@@ -33,7 +33,7 @@ paseo plugin disable android-quote
 
 ## 中文
 
-在运行 Paseo 的电脑上执行上面的安装命令。手机连接这台主机后，长按已经生成完的普通 AI 回复，拖动选区，点「引用」「回复」或「支线」。有些安卓机型会把选项放在「更多」里。支线会带入近期对话上下文。
+在运行 Paseo 的电脑上执行上面的安装命令。手机连接这台主机后，长按已经生成完的普通 AI 回复或单张 Draft 草稿卡片中的文字，拖动选区，点「引用」「回复」或「支线」。有些安卓机型会把选项放在「更多」里。支线会带入近期对话上下文。
 
 ## Credits
 
